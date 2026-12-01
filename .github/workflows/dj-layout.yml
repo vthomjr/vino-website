@@ -1,0 +1,28 @@
+name: DJ layout update
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dj-layout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: vino-production
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update DJ page only
+        env:
+          PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+        run: |
+          cat > /tmp/dj.html <<'HTML'
+          <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#100f0d"><title>DJ vThom — Music & Events</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="grain"></div><div class="wrap"><header class="topbar"><a class="brand" href="/"><img class="brand-mark" src="/img/mark.svg" alt=""><span><span class="brand-name">DJ vThom</span><span class="brand-sub">International turntablist</span></span></a><nav class="nav-links"><a class="ghost" href="#booking">Book</a><a class="ghost" href="#booking" onclick="document.getElementById('kind').value='Contact'">Contact</a></nav></header><section class="hero"><p class="eyebrow">Music · Events · Experience</p><h1>DJ <span>vThom</span></h1><div class="rule"></div><p class="tagline">International turntablist. Curated sound.</p><a class="btn" href="#booking">Book DJ vThom</a></section><section class="card"><h2>Accolades</h2><div class="hours-row"><span class="label">DMC U.S. online round</span><span class="value">1st</span></div><div class="hours-row"><span class="label">DMC World online round</span><span class="value">3rd</span></div><p>SLUM Fest DJ of the Year</p></section><section class="card"><h2>International tours</h2><p>Copenhagen, Christiania, Oslo, Amsterdam and Switzerland.</p></section><section class="card"><h2>Artist credits</h2><p>Ghostface Killah, DJ Premier, Rakim, Curren$y, Big K.R.I.T., The LOX, Souls of Mischief and Slum Village.</p></section><section class="card"><h2>Stages & institutions</h2><p>St. Louis Blues, CITY SC, Music at the Intersection, Mardi Gras, Saint Louis Art Museum, Opera, St. Louis Public Library, Maryland House, Adult Swim, PAINT St. Louis, Motown on Mondays, Fresh Produce Beat Battle, Sophie’s Artist Lounge, Delmar Hall and 2720 Cherokee.</p></section><section class="card" id="booking"><h2>Booking & contact</h2><form id="f"><label>Inquiry<select id="kind" name="kind"><option>New Booking</option><option>Contact</option></select></label><label>Name<input name="name" required></label><label>Phone<input name="phone" type="tel" required></label><label>Email<input name="email" type="email" required></label><label>Event<input name="event"></label><label>Date<input name="date" type="date"></label><label>Hours<input name="duration" type="number" min="0.5" step="0.5"></label><label>Location<input name="location"></label><label>Message<textarea name="message"></textarea></label><button class="btn">Send inquiry</button><p id="status" role="status"></p></form></section><p class="foot"><a href="/">Return to VINO</a></p></div><script>const f=document.getElementById('f');f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));if(d.kind==='New Booking'&&['event','date','duration','location'].some(k=>!d[k])){document.getElementById('status').textContent='Complete event details';return}d.message='DJ vThom — '+d.kind+'; '+['event','date','duration','location','message'].map(k=>k+': '+d[k]).join('; ');d.body=d.message;try{const r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw Error(j.error||'Unable to send');document.getElementById('status').textContent='Inquiry received';f.reset()}catch(e){document.getElementById('status').textContent=e.message}};</script></body></html>
+          HTML
+          base=https://www.pythonanywhere.com/api/v0/user/vinokutz
+          url=$base/files/path/home/vinokutz/barber-booking/web/dj.html
+          curl -fsS -H "Authorization: Token $PA_API_TOKEN" "$url" -o /tmp/old-dj.html
+          curl -fsS -H "Authorization: Token $PA_API_TOKEN" -F content=@/tmp/dj.html "$url" >/dev/null
+          if ! curl -fsS https://vinokutz.pythonanywhere.com/dj | grep -q 'Curated sound'; then
+            curl -fsS -H "Authorization: Token $PA_API_TOKEN" -F content=@/tmp/old-dj.html "$url" >/dev/null
+            exit 1
+          fi
