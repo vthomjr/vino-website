@@ -1,0 +1,41 @@
+name: Calendar test appointments
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/calendar-test.yml']
+permissions:
+  contents: read
+concurrency: vino-production
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Submit two labeled test requests once
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request as u, urllib.parse as p
+          base='https://vinokutz.pythonanywhere.com'
+          def get(path): 
+              with u.urlopen(base+path,timeout=30) as r: return json.load(r)
+          def post(path,data):
+              with u.urlopen(u.Request(base+path,data=json.dumps(data).encode(),headers={'Content-Type':'application/json'}),timeout=45) as r: return json.load(r)
+          cfg=get('/api/config')
+          services=cfg['services']
+          adult=next(x for x in services if 'adult' in x['name'].lower())
+          ids=[adult['id']]
+          for x in services:
+              if 'hot towel' in x['name'].lower() and 'enhancement' not in x['name'].lower(): ids.append(x['id']); break
+          for day in ['2026-12-02','2026-12-03','2026-12-04','2026-12-05']:
+              a=get('/api/availability?'+p.urlencode({'date':day,'services':','.join(ids)}))
+              slots=[s for s in a['slots'] if s['available']]
+              if slots: break
+          else: raise RuntimeError('No available test slot')
+          common={'name':'TEST — Calendar Check','email':'calendar-test@example.com','phone':'3145550100'}
+          b=post('/api/bookings',dict(common,service_ids=ids,date=day,start_time=slots[0]['start']))
+          assert b.get('ok')
+          print('Barber test accepted:',day,slots[0]['start'],'total',a['total_price'],'id',b['booking']['id'],flush=True)
+          d=post('/api/contact',dict(common,message='DJ vThom — New Booking; event: TEST Calendar Check; date: 2026-12-19; duration: 2; location: TEST ONLY; notes: Calendar integration test, not a real engagement.'))
+          assert d.get('ok')
+          print('DJ test accepted:',d.get('message',{}).get('id'),flush=True)
+          PY
