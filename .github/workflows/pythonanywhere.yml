@@ -1,0 +1,20 @@
+name: PythonAnywhere connection
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pythonanywhere.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify API access without modifying live site
+        env:
+          PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+        run: |
+          test -n "$PA_API_TOKEN"
+          curl --fail --silent --show-error --output /dev/null --header "Authorization: Token $PA_API_TOKEN" https://www.pythonanywhere.com/api/v0/user/vinokutz/webapps/
+          echo 'PythonAnywhere API connection verified'
