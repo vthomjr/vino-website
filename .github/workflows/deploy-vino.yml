@@ -1,0 +1,64 @@
+name: Deploy VINO website
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-vino.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: vino-production
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy protected website files
+        env:
+          PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request as u, urllib.error, uuid, json, ast
+          base='https://www.pythonanywhere.com/api/v0/user/vinokutz'
+          root='/files/path/home/vinokutz/barber-booking/'
+          def req(path, data=None, typ=None):
+              h={'Authorization':'Token '+os.environ['PA_API_TOKEN']}
+              if typ: h['Content-Type']=typ
+              with u.urlopen(u.Request(base+path,data=data,headers=h),timeout=45) as r: return r.read()
+          def upload(path, data):
+              b=uuid.uuid4().hex
+              body=('--'+b+'\r\nContent-Disposition: form-data; name="content"; filename="'+path.split('/')[-1]+'"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()+data+('\r\n--'+b+'--\r\n').encode()
+              req(root+path,body,'multipart/form-data; boundary='+b)
+          def replace(s,a,b):
+              if b in s: return s
+              if s.count(a)!=1: raise RuntimeError('Unexpected source version')
+              return s.replace(a,b,1)
+          old={p:req(root+p) for p in ['server.py','web/index.html']}
+          s=old['server.py'].decode()
+          s=replace(s,'        return json.load(fh)','        cfg = json.load(fh)\n    for service in [{"id":"hot-towel","name":"Hot Towel","price":5,"duration_minutes":10,"category":"addon"},{"id":"enhancements","name":"Enhancements (skin cleaning and hot towel lining)","price":5,"duration_minutes":10,"category":"addon"}]:\n        if not any(x["id"] == service["id"] for x in cfg["services"]):\n            cfg["services"].append(service)\n    return cfg')
+          s=replace(s,'summary = f"{booking[\'customer_name\']} — {booking[\'service_labels\']}"','summary = f"{booking[\'customer_name\']} | {booking[\'customer_phone\']} | ${booking[\'total_price\']}"')
+          s=replace(s,'    "/": "index.html",','    "/": "index.html",\n    "/barber": "barber.html",\n    "/dj": "dj.html",')
+          s=replace(s,'            if path == "/api/contact":','            if path in ("/api/contact", "/api/dj"):')
+          ast.parse(s)
+          home='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VINO | DJ vThom</title><style>body{background:#111;color:white;font:16px Arial;text-align:center;margin:0}main{max-width:560px;margin:auto;padding:32px}h1{font:180px Georgia;margin:20px}a{display:block;color:white;border:1px solid #777;padding:28px;margin:16px;text-decoration:none}small{letter-spacing:3px}</style><main><small>STYLE · SOUND · EXPERIENCE</small><h1>V</h1><a href="/barber">VINO KUTZ<br>Barber experience</a><a href="/dj">DJ vThom<br>Music · Events · Bookings</a></main></html>'''
+          dj='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DJ vThom</title><link rel="stylesheet" href="/css/styles.css"><main class="wrap"><a href="/">VINO</a><h1>DJ vThom</h1><p>International turntablist</p><h2>Accolades</h2><p>1st DMC U.S. online round · 3rd DMC World online round · SLUM Fest DJ of the Year</p><h2>International tours</h2><p>Copenhagen, Christiania, Oslo, Amsterdam and Switzerland.</p><h2>Artist credits</h2><p>Ghostface Killah, DJ Premier, Rakim, Curren$y, Big K.R.I.T., The LOX, Souls of Mischief and Slum Village.</p><h2>Stages and institutions</h2><p>St. Louis Blues, CITY SC, Music at the Intersection, Mardi Gras, Saint Louis Art Museum, Opera, St. Louis Public Library, Maryland House, Adult Swim, PAINT St. Louis, Motown on Mondays, Fresh Produce Beat Battle, Sophie’s Artist Lounge, Delmar Hall and 2720 Cherokee.</p><form id="f"><h2>Contact and bookings</h2><label>Inquiry<select name="kind"><option>New Booking</option><option>Contact</option></select></label><label>Name<input name="name" required></label><label>Phone<input name="phone" type="tel" required></label><label>Email<input name="email" type="email" required></label><label>Event<input name="event"></label><label>Date<input name="date" type="date"></label><label>Hours<input name="duration" type="number" min="0.5" step="0.5"></label><label>Location<input name="location"></label><label>Message<textarea name="message"></textarea></label><button>Send inquiry</button><p id="status" role="status"></p></form></main><script>const f=document.getElementById('f');f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));if(d.kind==='New Booking'&&['event','date','duration','location'].some(k=>!d[k])){document.getElementById('status').textContent='Complete event details';return}d.message='DJ vThom — '+d.kind+'; '+['event','date','duration','location','message'].map(k=>k+': '+d[k]).join('; ');try{const r=await fetch('/api/dj',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw Error(j.error);document.getElementById('status').textContent='Inquiry received';f.reset()}catch(e){document.getElementById('status').textContent=e.message}};</script></html>'''
+          if b'VINO | DJ vThom' in old['web/index.html']: barber=req(root+'web/barber.html')
+          else: barber=old['web/index.html']
+          new={'web/barber.html':barber,'web/dj.html':dj.encode(),'server.py':s.encode(),'web/index.html':home.encode()}
+          for p in new:
+              if p not in old:
+                  try: old[p]=req(root+p)
+                  except urllib.error.HTTPError as e:
+                      if e.code!=404: raise
+          try:
+              for p,data in new.items(): upload(p,data)
+              req('/webapps/vinokutz.pythonanywhere.com/reload/',b'','application/x-www-form-urlencoded')
+              for path,marker in [('/','STYLE'),('/barber','Vino'),('/dj','DJ vThom'),('/api/config','hot-towel')]:
+                  with u.urlopen('https://vinokutz.pythonanywhere.com'+path,timeout=30) as r:
+                      if marker.lower() not in r.read().decode().lower(): raise RuntimeError('Smoke test failed: '+path)
+          except Exception:
+              for p,data in old.items(): upload(p,data)
+              req('/webapps/vinokutz.pythonanywhere.com/reload/',b'','application/x-www-form-urlencoded')
+              raise
+          print('Deployment and public smoke checks passed')
+          
+          PY
