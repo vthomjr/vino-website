@@ -1,0 +1,39 @@
+name: DJ intake update
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dj-intake.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: vino-production
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update DJ intake only
+        env:
+          PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+        run: |
+          base=https://www.pythonanywhere.com/api/v0/user/vinokutz
+          url=$base/files/path/home/vinokutz/barber-booking/web/dj.html
+          curl -fsS -H "Authorization: Token $PA_API_TOKEN" "$url" -o /tmp/old-dj.html
+          cat > /tmp/intake.html <<'HTML'
+          <section id="booking"><p class="eyebrow">DJ vThom</p><h1 class="page-title" style="font-size:2.4rem;margin-bottom:10px">Booking & contact</h1><form id="f" novalidate><div class="steps" id="steps"></div><div id="error" class="error" role="alert"></div><section class="card" data-panel><p class="section-label">1. Choose your inquiry</p><input type="hidden" id="kind" name="kind"><button type="button" class="choice" data-kind="New Booking">New Booking</button><button type="button" class="choice" data-kind="Contact">Contact</button></section><section class="card" data-panel hidden><p class="section-label">2. Event details</p><div class="field"><label for="event">Event name</label><input id="event" name="event" type="text" ></div><div class="field"><label for="date">Requested date</label><input id="date" name="date" type="date" ></div><div class="field"><label for="duration">Hours needed</label><input id="duration" name="duration" type="number" min="0.5" step="0.5"></div><div class="field"><label for="location">Event location</label><input id="location" name="location" type="text" ></div><div class="field"><label for="notes">Message / additional details</label><textarea id="notes" name="notes" maxlength="1000"></textarea></div><p class="hint">For general contact, only a message is needed.</p></section><section class="card" data-panel hidden><p class="section-label">Your details</p><div class="field"><label for="name">Name</label><input id="name" name="name" type="text" autocomplete="name" required maxlength="80" placeholder="Your name"></div><div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="(555) 555-5555"></div><div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required placeholder="you@email.com"></div><div hidden><input name="website" tabindex="-1" autocomplete="off"></div></section><section class="card" data-panel hidden><p class="section-label">Review</p><div class="summary" id="review"></div><p class="hint">This is an inquiry, not a confirmed booking. No payment is required.</p></section><div class="sticky-actions"><button class="btn" type="button" id="next">Continue</button><button class="btn btn-secondary" type="button" id="back" hidden>Back</button></div></form><section class="card" id="done" hidden><h2>Inquiry received</h2><p>Thank you for reaching out to DJ vThom.</p></section></section><script>const f=document.getElementById('f');let step=0;const $=id=>document.getElementById(id);const fields=[['kind'],['event','date','duration','location','notes'],['name','phone','email'],[]];function render(){document.querySelectorAll('[data-panel]').forEach((p,i)=>p.hidden=i!==step);$('steps').replaceChildren(...fields.map((_,i)=>{let d=document.createElement('span');d.className='step-dot'+(i<=step?' on':'');return d}));$('back').hidden=step===0;$('next').textContent=step===3?'Send inquiry':'Continue';$('error').classList.remove('show');if(step===3){$('review').replaceChildren(...Object.entries(Object.fromEntries(new FormData(f))).filter(([k,v])=>v&&k!=='website').map(([k,v])=>{let p=document.createElement('p'),b=document.createElement('b');b.textContent=k.charAt(0).toUpperCase()+k.slice(1)+': ';p.append(b,document.createTextNode(v));return p}))}}function err(s){$('error').textContent=s;$('error').classList.add('show')}function choose(k){$('kind').value=k;document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('selected',b.dataset.kind===k));}document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>choose(b.dataset.kind));$('back').onclick=()=>{step--;render()};$('next').onclick=async()=>{const d=Object.fromEntries(new FormData(f));if(step===1&&d.kind==='New Booking'&&(!d.event.trim()||!d.date||!(Number(d.duration)>0)||!d.location.trim()))return err('Please complete the event details.');if(step===1&&d.kind==='Contact'&&!d.notes.trim())return err('Please enter your message.');if(step===2&&(!d.name.trim()||d.phone.replace(/[^0-9]/g,'').length<7||!$('email').checkValidity()||!d.email))return err('Please enter your name, phone and valid email.');if(step<3){step++;render();return}const b=$('next');b.disabled=true;$('back').disabled=true;try{const message='DJ vThom — '+d.kind+'; '+['event','date','duration','location','notes'].filter(k=>d[k]).map(k=>k+': '+d[k]).join('; ');const r=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:d.name,phone:d.phone,email:d.email,message,website:d.website})});const j=await r.json();if(!r.ok)throw Error(j.error||'Unable to send');f.hidden=true;$('done').hidden=false;}catch(e){err(e.message)}finally{b.disabled=false;$('back').disabled=false}};f.onsubmit=e=>{e.preventDefault();$('next').click()};choose('New Booking');render();</script>
+          HTML
+          python3 - <<'PY'
+          import re, pathlib
+          p=pathlib.Path('/tmp/old-dj.html')
+          s=p.read_text()
+          fragment=pathlib.Path('/tmp/intake.html').read_text()
+          s,n=re.subn(r'<section class="card" id="booking">.*?</section>',lambda m:fragment,s,count=1,flags=re.S)
+          if n!=1: raise SystemExit('Unexpected DJ page layout; no changes uploaded')
+          s,n=re.subn(r'<script>const f=document.getElementById\(\x27f\x27\);f.onsubmit=.*?</script>','',s,count=1,flags=re.S)
+          s=s.replace("onclick=\"document.getElementById('kind').value='Contact'\"","onclick=\"choose('Contact')\"")
+          pathlib.Path('/tmp/dj.html').write_text(s)
+          PY
+          curl -fsS -H "Authorization: Token $PA_API_TOKEN" -F content=@/tmp/dj.html "$url" >/dev/null
+          if ! curl -fsS https://vinokutz.pythonanywhere.com/dj | grep -q 'Choose your inquiry'; then
+            curl -fsS -H "Authorization: Token $PA_API_TOKEN" -F content=@/tmp/old-dj.html "$url" >/dev/null
+            exit 1
+          fi
